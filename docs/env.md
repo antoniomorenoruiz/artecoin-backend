@@ -33,10 +33,13 @@ SESSION_DRIVER=file
 
 ```powershell
 cd C:\Users\Usuario\Desktop\web\artecoin-backend
-php artisan migrate
-php artisan db:seed
-php artisan serve
+$php = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\PHP.PHP.8.3_Microsoft.Winget.Source_8wekyb3d8bbwe\php.exe"
+& $php artisan migrate
+& $php artisan db:seed
+& $php artisan serve
 ```
+
+PHP desde WinGet debe tener `pdo_pgsql` habilitado en `php.ini`. Si cambias extensiones, **reinicia** `artisan serve` (el proceso `-S 127.0.0.1:8000` no recarga `php.ini`).
 
 API de prueba: `http://127.0.0.1:8000/api/entradas`
 

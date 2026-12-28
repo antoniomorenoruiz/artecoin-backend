@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\PostgresTextArray;
 use App\Support\EntradaImage;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,7 +31,7 @@ class Entrada extends Model
     {
         return [
             'wp_post_id' => 'integer',
-            'etiquetas' => 'array',
+            'etiquetas' => PostgresTextArray::class,
             'galeria' => 'array',
             'proyecto_extra' => 'array',
             'publish_at' => 'datetime',
