@@ -3,12 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\Entrada;
+use App\Services\WpEntradaReader;
+use App\Support\WpEntradaPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class EntradaController extends Controller
 {
+    public function __construct(
+        private readonly WpEntradaReader $wpEntradas,
+    ) {}
+
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -17,20 +22,17 @@ class EntradaController extends Controller
         ]);
 
         $perPage = (int) ($validated['per_page'] ?? 15);
+        $page = max(1, (int) $request->integer('page', 1));
 
-        $query = Entrada::query()
-            ->published()
-            ->orderByDesc('publish_at');
-
-        if (isset($validated['tipo'])) {
-            $query->where('tipo', $validated['tipo']);
-        }
-
-        $paginator = $query->paginate($perPage);
+        $paginator = $this->wpEntradas->paginatePublic(
+            $validated['tipo'] ?? null,
+            $perPage,
+            $page,
+        );
 
         return response()->json([
             'data' => $paginator->getCollection()->map(
-                fn (Entrada $e) => $e->toListCardArray()
+                fn (object $row) => WpEntradaPresenter::toListCard($row)
             )->values(),
             'links' => [
                 'first' => $paginator->url(1),
@@ -52,24 +54,14 @@ class EntradaController extends Controller
 
     public function show(string $id): JsonResponse
     {
-        $entrada = Entrada::query()
-            ->published()
-            ->where('wp_post_id', $id)
-            ->first();
+        $row = $this->wpEntradas->findPublicById($id);
 
-        if ($entrada === null && ctype_digit($id)) {
-            $entrada = Entrada::query()
-                ->published()
-                ->where('id', (int) $id)
-                ->first();
-        }
-
-        if ($entrada === null) {
+        if ($row === null) {
             return response()->json(['message' => 'Entrada no encontrada.'], 404);
         }
 
         return response()->json([
-            'data' => $entrada->toDetailArray(),
+            'data' => WpEntradaPresenter::toDetail($row),
         ]);
     }
 }
