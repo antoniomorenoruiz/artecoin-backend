@@ -48,4 +48,14 @@ class AdminUser extends Authenticatable
 
         return (bool) ($row->ok ?? false);
     }
+
+    /**
+     * Hash de contraseña con pgcrypto (mismo algoritmo que el seed: crypt + gen_salt('bf')).
+     */
+    public static function hashPassword(string $plain): string
+    {
+        $row = DB::selectOne("SELECT crypt(?, gen_salt('bf')) AS hash", [$plain]);
+
+        return (string) ($row->hash ?? '');
+    }
 }

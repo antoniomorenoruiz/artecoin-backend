@@ -86,6 +86,75 @@ final class WpEntradaClassification
         return $etiquetas[0] ?? 'Programa';
     }
 
+    /**
+     * Agrupa una etiqueta WP para el catálogo admin (CA, PEMIS, programas, servicios).
+     *
+     * @return list<array{group: string, slug: string}>
+     */
+    public static function catalogBucketsForLabel(string $label): array
+    {
+        $label = trim($label);
+        if ($label === '') {
+            return [];
+        }
+
+        $norm = WpEntradaPillStyles::normKey($label);
+        $buckets = [];
+
+        if ($ca = self::caSlug($norm)) {
+            $buckets[] = ['group' => 'ca', 'slug' => $ca];
+        }
+        if ($pemis = self::pemisSlug($norm)) {
+            $buckets[] = ['group' => 'pemis', 'slug' => $pemis];
+        }
+        if ($prog = self::progSlug($norm, $label)) {
+            $buckets[] = ['group' => 'programas', 'slug' => $prog];
+        }
+        if ($serv = self::servSlug($norm, $label)) {
+            $buckets[] = ['group' => 'servicios', 'slug' => $serv];
+        }
+
+        return $buckets;
+    }
+
+    /** @return list<string> Slugs hemerotecaFacet.servicios conocidos en clasificación. */
+    public static function knownServicioFacetSlugs(): array
+    {
+        static $slugs = null;
+        if ($slugs !== null) {
+            return $slugs;
+        }
+
+        $slugs = [
+            'proyectos-sostenibles',
+            'direccion-y-control-de-obra',
+            'rehabilitacion-energetica-de-edificios',
+            'plan-director-de-alumbrado-publico',
+            'gestion-de-ayudas-y-subvenciones',
+            'auditorias-energeticas',
+            'plan-director-de-edificios',
+            'geolumen360-mediciones-luminicas',
+            'ese-empresa-de-servicios-energeticos',
+            'estudio-y-gestion-juridico-financiera',
+        ];
+
+        return $slugs;
+    }
+
+    public static function servicioFacetSlugMatchesLabel(string $servicioSlug, string $label): bool
+    {
+        $target = ServicioFacetSlug::canonical($servicioSlug);
+        $facet = self::hemerotecaFacet([$label]);
+
+        foreach ($facet['servicios'] as $serv) {
+            if (ServicioFacetSlug::canonical($serv) === $target) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function caSlug(string $norm): string
     {
         return match ($norm) {
@@ -176,7 +245,11 @@ final class WpEntradaClassification
         if (str_contains($norm, 'PLAN DIRECTOR DE EDIFICIOS')) {
             return 'plan-director-de-edificios';
         }
-        if (str_contains($norm, 'GEO LUMEN')) {
+        if (
+            str_contains($norm, 'GEO LUMEN')
+            || str_contains($norm, 'GEOLUMEN')
+            || (str_contains($lower, 'geolumen') && str_contains($lower, 'lumin'))
+        ) {
             return 'geolumen360-mediciones-luminicas';
         }
         if (str_contains($norm, 'ESE ') || str_contains($lower, 'servicios energeticos')) {
@@ -184,6 +257,12 @@ final class WpEntradaClassification
         }
         if (str_contains($norm, 'JURIDICO FINANCIERA')) {
             return 'estudio-y-gestion-juridico-financiera';
+        }
+        if (str_contains($norm, 'CONSULTORIA') && str_contains($lower, 'sostenible')) {
+            return 'consultoria-sostenible';
+        }
+        if (str_contains($norm, 'ECOSISTEMA') && str_contains($lower, 'tecnolog')) {
+            return 'ecosistema-tecnologico';
         }
 
         return '';

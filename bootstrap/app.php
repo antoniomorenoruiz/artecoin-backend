@@ -15,6 +15,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // API: 401 JSON en lugar de redirect a route('login') inexistente.
         $middleware->redirectGuestsTo(fn () => null);
+        $middleware->alias([
+            'contacto.origin' => \App\Http\Middleware\ValidateContactoOrigin::class,
+            'admin.role' => \App\Http\Middleware\EnsureAdminRole::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

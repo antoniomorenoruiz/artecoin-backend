@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\WpDueScheduledPostPublisher;
 use App\Services\WpPostAdminReader;
 use App\Services\WpPostAdminWriter;
 use App\Support\WpEntradaAdminPresenter;
@@ -15,6 +16,7 @@ class AdminPostController extends Controller
     public function __construct(
         private readonly WpPostAdminReader $reader,
         private readonly WpPostAdminWriter $writer,
+        private readonly WpDueScheduledPostPublisher $duePublisher,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -27,7 +29,18 @@ class AdminPostController extends Controller
             'post_status' => ['sometimes', 'nullable', 'string', Rule::in([
                 'publish', 'draft', 'future', 'private', 'pending',
             ])],
+            'ca' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'pemis' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'prog' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'servicio' => ['sometimes', 'nullable', 'string', 'max:200'],
         ]);
+
+        $facetSlugs = array_filter([
+            'ca' => $validated['ca'] ?? null,
+            'pemis' => $validated['pemis'] ?? null,
+            'prog' => $validated['prog'] ?? null,
+            'servicio' => $validated['servicio'] ?? null,
+        ], static fn ($v) => $v !== null && trim((string) $v) !== '');
 
         $paginator = $this->reader->paginate(
             $validated['tipo'] ?? null,
@@ -35,6 +48,7 @@ class AdminPostController extends Controller
             max(1, (int) $request->integer('page', 1)),
             $validated['q'] ?? null,
             $validated['post_status'] ?? null,
+            $facetSlugs === [] ? null : $facetSlugs,
         );
 
         return response()->json([
@@ -65,6 +79,7 @@ class AdminPostController extends Controller
             return response()->json(['message' => 'Identificador no válido.'], 404);
         }
 
+        $this->duePublisher->publishDuePosts((int) $id);
         $row = $this->reader->findById((int) $id);
         if ($row === null) {
             return response()->json(['message' => 'Entrada no encontrada.'], 404);
@@ -125,6 +140,10 @@ class AdminPostController extends Controller
             'status' => ['sometimes', 'nullable', 'string'],
             'etiquetas' => ['sometimes', 'array'],
             'etiquetas.*' => ['string', 'max:120'],
+            'featured_image' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'video_url' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'galeria' => ['sometimes', 'array'],
+            'galeria.*' => ['string', 'max:500'],
         ]);
 
         $this->normalizeAdminPostStatus($request, $validated);
@@ -138,7 +157,9 @@ class AdminPostController extends Controller
             $validated['etiquetas'] = $tag === '' ? [] : [$tag];
         }
 
-        $this->writer->update((int) $id, $validated);
+        $payload = $this->patchPayloadOnly($request, $validated);
+
+        $this->writer->update((int) $id, $payload);
         $row = $this->reader->findById((int) $id);
 
         if ($row === null) {
@@ -168,6 +189,24 @@ class AdminPostController extends Controller
     /**
      * @param  array<string, mixed>  $validated
      */
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function patchPayloadOnly(Request $request, array $validated): array
+    {
+        $allowed = [
+            'titulo', 'subtitulo_html', 'cuerpo_html', 'publish_at', 'post_status',
+            'etiquetas', 'featured_image', 'video_url', 'galeria',
+        ];
+        $present = array_flip(array_keys($request->only($allowed)));
+        if ($request->has('etiqueta')) {
+            $present['etiquetas'] = true;
+        }
+
+        return array_intersect_key($validated, $present);
+    }
+
     private function normalizeAdminPostStatus(Request $request, array &$validated): void
     {
         if ($request->filled('status') && ! isset($validated['post_status'])) {

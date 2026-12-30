@@ -49,6 +49,17 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        'contacto_smtp' => [
+            'transport' => 'smtp',
+            'host' => env('CONTACT_SMTP_HOST', 'smtp.office365.com'),
+            'port' => (int) env('CONTACT_SMTP_PORT', 587),
+            'encryption' => env('CONTACT_SMTP_ENCRYPTION', 'tls'),
+            'username' => env('CONTACT_SMTP_USERNAME'),
+            'password' => env('CONTACT_SMTP_PASSWORD'),
+            'timeout' => null,
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],

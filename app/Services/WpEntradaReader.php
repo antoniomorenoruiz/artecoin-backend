@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\DB;
 
 class WpEntradaReader
 {
+    public function __construct(
+        private readonly WpDueScheduledPostPublisher $duePublisher,
+        private readonly WpEtiquetaCatalogReader $etiquetaCatalog,
+    ) {}
     /** WP `category` term_taxonomy_id — actualidad + legado «Noticias». */
     private const array NOTICIA_CATEGORY_IDS = [1, 11, 55, 137];
 
@@ -31,12 +35,39 @@ class WpEntradaReader
     /**
      * @return LengthAwarePaginator<int, object>
      */
-    public function paginatePublic(?string $tipo, int $perPage, int $page): LengthAwarePaginator
-    {
+    /**
+     * Proyectos publicados cuya clasificación incluye el slug de servicio (hemerotecaFacet.servicios).
+     *
+     * @return LengthAwarePaginator<int, object>
+     */
+    public function paginatePublicProyectosByServicioSlug(
+        string $servicioSlug,
+        int $perPage,
+        int $page,
+    ): LengthAwarePaginator {
+        $termNames = $this->etiquetaCatalog->termNamesForServicioSlug($servicioSlug);
+
+        // Paridad shortcode `artecoin_servicio_proyectos`: etiqueta servicio, noticia o proyecto.
+        return $this->paginatePublic(null, $perPage, $page, $termNames);
+    }
+
+    /**
+     * @param  list<string>  $facetTermNames  Si no vacío, filtra entradas con alguna de esas etiquetas WP.
+     * @return LengthAwarePaginator<int, object>
+     */
+    public function paginatePublic(
+        ?string $tipo,
+        int $perPage,
+        int $page,
+        ?array $facetTermNames = null,
+    ): LengthAwarePaginator {
+        $this->duePublisher->publishDuePosts();
+
         $perPage = max(1, min(100, $perPage));
         $page = max(1, $page);
 
         [$having, $havingBindings] = $this->havingForTipo($tipo);
+        [$facetSql, $facetBindings] = $this->sqlFacetTermNamesFilter($facetTermNames);
 
         $proyectoIds = self::sqlIntList(self::PROYECTO_CATEGORY_IDS);
         $allCategoryIds = self::sqlIntList(self::allEntradaCategoryIds());
@@ -57,17 +88,19 @@ class WpEntradaReader
                     AND tt.taxonomy = 'category'
                 WHERE {$visibility}
                   AND tt.term_taxonomy_id IN ({$allCategoryIds})
+                  {$facetSql}
                 GROUP BY p."ID"
                 {$having}
             ) counted
         SQL;
 
-        $countBindings = $havingBindings;
+        $countBindings = array_merge($havingBindings, $facetBindings);
         $total = (int) (DB::selectOne($countSql, $countBindings)->aggregate ?? 0);
 
         $offset = ($page - 1) * $perPage;
         $dataBindings = array_merge(
             $havingBindings,
+            $facetBindings,
             [$perPage, $offset]
         );
 
@@ -120,6 +153,7 @@ class WpEntradaReader
             ) tags ON true
             WHERE {$visibility}
               AND tt.term_taxonomy_id IN ({$allCategoryIds})
+              {$facetSql}
             GROUP BY
                 p."ID", p.post_title, p.post_excerpt, p.post_content,
                 p.post_date_gmt, p.post_status, thumb.thumb_guid, thumb.attached_file, tags.etiquetas
@@ -147,6 +181,7 @@ class WpEntradaReader
         }
 
         $wpPostId = (int) $id;
+        $this->duePublisher->publishDuePosts($wpPostId);
 
         $proyectoIds = self::sqlIntList(self::PROYECTO_CATEGORY_IDS);
         $allCategoryIds = self::sqlIntList(self::allEntradaCategoryIds());
@@ -213,6 +248,49 @@ class WpEntradaReader
         $row = DB::selectOne($sql, [$wpPostId]);
 
         return $row;
+    }
+
+    /**
+     * @param  list<string>|null  $termNames  null = sin filtro; [] = sin coincidencias.
+     * @return array{0: string, 1: list<string>}
+     */
+    private function sqlFacetTermNamesFilter(?array $termNames): array
+    {
+        if ($termNames === null) {
+            return ['', []];
+        }
+
+        $termNames = array_values(array_unique(array_filter(array_map(
+            static fn (string $n) => trim($n),
+            $termNames,
+        ))));
+
+        if ($termNames === []) {
+            return ['AND FALSE', []];
+        }
+
+        $excludeFacetCategoryIds = WpEntradaCategories::sqlExcludedFacetCategoryIds();
+        $placeholders = implode(', ', array_fill(0, count($termNames), '?'));
+
+        $sql = <<<SQL
+            AND EXISTS (
+                SELECT 1
+                FROM "SIKype_term_relationships" trf
+                INNER JOIN "SIKype_term_taxonomy" ttf ON ttf.term_taxonomy_id = trf.term_taxonomy_id
+                INNER JOIN "SIKype_terms" tf ON tf.term_id = ttf.term_id
+                WHERE trf.object_id = p."ID"
+                  AND tf.name IN ({$placeholders})
+                  AND (
+                        ttf.taxonomy = 'post_tag'
+                        OR (
+                            ttf.taxonomy = 'category'
+                            AND ttf.term_taxonomy_id NOT IN ({$excludeFacetCategoryIds})
+                        )
+                  )
+            )
+        SQL;
+
+        return [$sql, $termNames];
     }
 
     /**
