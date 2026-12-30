@@ -5,10 +5,13 @@ return [
   'rate_limit_per_minute' => (int) env('CONTACTO_RATE_LIMIT_PER_MINUTE', 5),
 
   /**
-   * Solo desarrollo local/testing: omitir captcha (nunca en producción).
-   * Requiere APP_ENV=local o testing.
+   * Local/testing: omitir captcha aunque existan keys (recomendado en .env local).
+   * En producción no aplica: si hay keys Turnstile, se verifica el token.
    */
-  'captcha_disabled' => filter_var(env('CONTACTO_CAPTCHA_DISABLED', false), FILTER_VALIDATE_BOOLEAN),
+  'captcha_disabled' => filter_var(
+      env('CONTACTO_CAPTCHA_DISABLED', env('APP_ENV', 'production') === 'local' ? 'true' : 'false'),
+      FILTER_VALIDATE_BOOLEAN,
+  ),
 
   'turnstile_site_key' => env('TURNSTILE_SITE_KEY'),
   'turnstile_secret_key' => env('TURNSTILE_SECRET_KEY'),

@@ -20,6 +20,12 @@ class ValidateContactoOrigin
             return $next($request);
         }
 
+        $always = [
+            'http://localhost:4200',
+            'http://127.0.0.1:4200',
+        ];
+        $allowed = array_values(array_unique([...$allowed, ...$always]));
+
         $origin = $request->headers->get('Origin');
         $referer = $request->headers->get('Referer');
 

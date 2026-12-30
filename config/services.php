@@ -35,4 +35,27 @@ return [
         ],
     ],
 
+    'azure' => [
+        'tenant_id' => env('AZURE_TENANT_ID'),
+        'client_id' => env('AZURE_CLIENT_ID'),
+        'client_secret' => env('AZURE_CLIENT_SECRET'),
+        'graph_scope' => 'https://graph.microsoft.com/.default',
+        // Windows/PHP local: ruta a cacert.pem (curl error 60). Ver storage/app/private/cacert.pem o php.ini curl.cainfo
+        'ca_bundle' => env('CURL_CA_BUNDLE'),
+    ],
+
+    'contacto_mail' => [
+        'from_mailbox' => env('CONTACT_MAIL_FROM', 'noreply@artecoin.es'),
+        // Fallback sin .env = producción (hola@). En pruebas locales define CONTACT_MAIL_TO en `.env`.
+        'to' => env('CONTACT_MAIL_TO', 'hola@artecoin.es'),
+    ],
+
+    'contacto_smtp' => [
+        'host' => env('CONTACT_SMTP_HOST', 'smtp.office365.com'),
+        'port' => (int) env('CONTACT_SMTP_PORT', 587),
+        'encryption' => env('CONTACT_SMTP_ENCRYPTION', 'tls'),
+        'username' => env('CONTACT_SMTP_USERNAME'),
+        'password' => env('CONTACT_SMTP_PASSWORD'),
+    ],
+
 ];

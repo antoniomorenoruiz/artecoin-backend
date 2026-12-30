@@ -8,6 +8,10 @@ use Illuminate\Support\Facades\DB;
 
 class WpPostAdminReader
 {
+    public function __construct(
+        private readonly WpDueScheduledPostPublisher $duePublisher,
+        private readonly WpEtiquetaCatalogReader $etiquetaCatalog,
+    ) {}
     private const array ADMIN_STATUSES = [
         'publish', 'draft', 'future', 'private', 'pending',
     ];
@@ -21,12 +25,15 @@ class WpPostAdminReader
         int $page,
         ?string $search = null,
         ?string $postStatus = null,
+        ?array $facetSlugs = null,
     ): LengthAwarePaginator {
+        $this->duePublisher->publishDuePosts();
+
         $perPage = max(1, min(100, $perPage));
         $page = max(1, $page);
 
         [$having, $havingBindings] = WpEntradaCategories::havingClauseForTipo($tipo);
-        [$extraWhere, $extraBindings] = $this->filterBindings($search, $postStatus);
+        [$extraWhere, $extraBindings] = $this->filterBindings($search, $postStatus, $facetSlugs);
 
         $proyectoIds = WpEntradaCategories::sqlIntList(WpEntradaCategories::PROYECTO_TERM_TAXONOMY_IDS);
         $allCategoryIds = WpEntradaCategories::sqlIntList(WpEntradaCategories::allTermTaxonomyIds());
@@ -99,6 +106,8 @@ class WpPostAdminReader
      */
     public function summary(): array
     {
+        $this->duePublisher->publishDuePosts();
+
         $proyectoIds = WpEntradaCategories::sqlIntList(WpEntradaCategories::PROYECTO_TERM_TAXONOMY_IDS);
         $allCategoryIds = WpEntradaCategories::sqlIntList(WpEntradaCategories::allTermTaxonomyIds());
 
@@ -146,6 +155,8 @@ class WpPostAdminReader
 
     public function findById(int $wpPostId): ?object
     {
+        $this->duePublisher->publishDuePosts($wpPostId);
+
         $proyectoIds = WpEntradaCategories::sqlIntList(WpEntradaCategories::PROYECTO_TERM_TAXONOMY_IDS);
         $allCategoryIds = WpEntradaCategories::sqlIntList(WpEntradaCategories::allTermTaxonomyIds());
 
@@ -241,7 +252,11 @@ class WpPostAdminReader
     /**
      * @return array{0: string, 1: list<mixed>}
      */
-    private function filterBindings(?string $search, ?string $postStatus): array
+    /**
+     * @param  array{ca?: ?string, pemis?: ?string, prog?: ?string, servicio?: ?string}|null  $facetSlugs
+     * @return array{0: string, 1: list<mixed>}
+     */
+    private function filterBindings(?string $search, ?string $postStatus, ?array $facetSlugs = null): array
     {
         $clauses = [];
         $bindings = [];
@@ -256,6 +271,66 @@ class WpPostAdminReader
             $bindings[] = $postStatus;
         }
 
+        if ($facetSlugs !== null) {
+            foreach (
+                [
+                    'ca' => 'ca',
+                    'pemis' => 'pemis',
+                    'prog' => 'programas',
+                    'servicio' => 'servicios',
+                ] as $param => $group
+            ) {
+                $slug = isset($facetSlugs[$param]) ? trim((string) $facetSlugs[$param]) : '';
+                if ($slug === '') {
+                    continue;
+                }
+                [$facetSql, $facetBindings] = $this->sqlExistsForFacetTermNames(
+                    $this->etiquetaCatalog->termNamesForFacetSlug($group, $slug),
+                );
+                $clauses[] = $facetSql;
+                $bindings = array_merge($bindings, $facetBindings);
+            }
+        }
+
         return [implode(' ', $clauses), $bindings];
+    }
+
+    /**
+     * @param  list<string>  $termNames
+     * @return array{0: string, 1: list<string>}
+     */
+    private function sqlExistsForFacetTermNames(array $termNames): array
+    {
+        $termNames = array_values(array_unique(array_filter(array_map(
+            static fn (string $n) => trim($n),
+            $termNames,
+        ))));
+
+        if ($termNames === []) {
+            return ['AND FALSE', []];
+        }
+
+        $excludeFacetCategoryIds = WpEntradaCategories::sqlExcludedFacetCategoryIds();
+        $placeholders = implode(', ', array_fill(0, count($termNames), '?'));
+
+        $sql = <<<SQL
+            AND EXISTS (
+                SELECT 1
+                FROM "SIKype_term_relationships" trf
+                INNER JOIN "SIKype_term_taxonomy" ttf ON ttf.term_taxonomy_id = trf.term_taxonomy_id
+                INNER JOIN "SIKype_terms" tf ON tf.term_id = ttf.term_id
+                WHERE trf.object_id = p."ID"
+                  AND tf.name IN ({$placeholders})
+                  AND (
+                        ttf.taxonomy = 'post_tag'
+                        OR (
+                            ttf.taxonomy = 'category'
+                            AND ttf.term_taxonomy_id NOT IN ({$excludeFacetCategoryIds})
+                        )
+                  )
+            )
+        SQL;
+
+        return [$sql, $termNames];
     }
 }

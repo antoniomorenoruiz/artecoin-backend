@@ -7,13 +7,26 @@ use Illuminate\Support\Facades\Http;
 
 class ContactoCaptchaService
 {
+    /**
+     * Captcha opcional: solo obligatorio en producción cuando hay secret configurado
+     * y no está desactivado para entornos locales.
+     */
     public function isSkipped(): bool
     {
-        if (config('contacto.captcha_disabled')) {
-            return app()->environment(['local', 'testing']);
+        if (! $this->isConfigured()) {
+            return true;
+        }
+
+        if (app()->environment(['local', 'testing'])) {
+            return (bool) config('contacto.captcha_disabled');
         }
 
         return false;
+    }
+
+    public function isRequired(): bool
+    {
+        return $this->isConfigured() && ! $this->isSkipped();
     }
 
     public function isConfigured(): bool
@@ -28,13 +41,6 @@ class ContactoCaptchaService
     {
         if ($this->isSkipped()) {
             return;
-        }
-
-        if (! $this->isConfigured()) {
-            throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
-                'success' => false,
-                'message' => 'El formulario de contacto no está disponible temporalmente (verificación anti-spam no configurada).',
-            ], 503));
         }
 
         $token = is_string($token) ? trim($token) : '';

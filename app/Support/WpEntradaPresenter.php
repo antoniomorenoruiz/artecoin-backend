@@ -91,11 +91,49 @@ final class WpEntradaPresenter
             (string) $row->titulo,
         );
         $etiquetas = self::normalizeEtiquetas($row->etiquetas ?? null);
-        $subtitulo = self::resolveSubtituloHtml($row, $parsed);
-
         [$heroTitulo, $heroLeadHtml] = self::resolveNoticiaHeroFields($row, $parsed);
 
         $cuerpoHtml = $parsed['cuerpo_html'] !== '' ? $parsed['cuerpo_html'] : ($row->post_content ?? '');
+        $galeria = [];
+        $videoUrl = null;
+        $proyectoExtra = null;
+
+        $elementor = WpPostMeta::elementorData((int) $row->wp_post_id);
+        $postContent = (string) ($row->post_content ?? '');
+        if (WpEntradaProyectoBodyRecovery::isCorruptFilenameSoup($cuerpoHtml)
+            || ($row->tipo === 'proyecto' && WpEntradaProyectoBodyRecovery::isCorruptFilenameSoup($postContent))) {
+            $recovered = WpEntradaProyectoBodyRecovery::narrativeHtmlFromElementor($elementor);
+            if ($recovered !== '') {
+                $cuerpoHtml = $recovered;
+            }
+        }
+
+        $cuerpoHtml = WpEntradaElementorBodyComposer::compose($elementor, $cuerpoHtml);
+        $cuerpoHtml = WpEntradaElementorBodyComposer::ensureStatEmbed($cuerpoHtml, $elementor);
+
+        $subtitulo = self::resolveSubtituloHtml($row, $parsed, $cuerpoHtml);
+
+        if ($row->tipo === 'proyecto') {
+            $blocks = WpEntradaProyectoBlocksParser::extract(
+                $row->post_content ?? '',
+                $elementor,
+                $etiquetas,
+            );
+            $galeria = $blocks['galeria'];
+            $videoUrl = $blocks['video_url'];
+            $proyectoExtra = $blocks['proyecto_extra'];
+            $cuerpoHtml = WpEntradaProyectoBlocksParser::trimTemplateSections(
+                $cuerpoHtml,
+                (string) $row->titulo,
+            );
+            $cuerpoHtml = WpEntradaProyectoBodyRecovery::appendMissingNarrativeFigures($cuerpoHtml, $elementor);
+        }
+
+        $carouselGallery = WpEntradaElementorBodyComposer::carouselGalleryPaths($elementor);
+        if ($carouselGallery !== []) {
+            $galeria = array_values(array_unique(array_merge($galeria, $carouselGallery)));
+        }
+
         $cuerpoHtml = WpEntradaUploadUrlRewriter::rewriteHtml($cuerpoHtml);
 
         $detail = [
@@ -108,16 +146,10 @@ final class WpEntradaPresenter
             'publish_at' => self::parseDate($row->post_date_gmt)?->toIso8601String(),
             'publishDateLabel' => self::publishDateLabelLongEs($row->post_date_gmt),
             'status' => self::mapStatus($row->post_status ?? 'publish', $row->post_date_gmt),
-            'galeria' => [],
-            'video_url' => null,
-            'proyecto_extra' => null,
+            'galeria' => $galeria,
+            'video_url' => $videoUrl,
+            'proyecto_extra' => $proyectoExtra,
         ];
-
-        if ($row->tipo === 'proyecto') {
-            $detail['proyecto_extra'] = [
-                'programPill' => WpEntradaClassification::programPill($etiquetas),
-            ];
-        }
 
         return array_merge($card, $detail);
     }
@@ -125,7 +157,9 @@ final class WpEntradaPresenter
     private static function mapStatus(string $wpStatus, string $postDateGmt): string
     {
         if ($wpStatus === 'future') {
-            return 'scheduled';
+            $at = self::parseDate($postDateGmt);
+
+            return $at !== null && $at->isFuture() ? 'scheduled' : 'published';
         }
 
         $at = self::parseDate($postDateGmt);
@@ -209,15 +243,18 @@ final class WpEntradaPresenter
     /**
      * @param  array{subtitulo_html: ?string, cuerpo_html: string}  $parsed
      */
-    private static function resolveSubtituloHtml(object $row, array $parsed): ?string
+    private static function resolveSubtituloHtml(object $row, array $parsed, string $cuerpoHtml = ''): ?string
     {
         $fromParser = $parsed['subtitulo_html'] ?? null;
-        if ($fromParser !== null && WpEntradaPlainText::isCleanHeroSubtitle($fromParser)) {
+        if ($fromParser !== null
+            && WpEntradaPlainText::isCleanHeroSubtitle($fromParser)
+            && ! WpEntradaProyectoBodyRecovery::isCorruptFilenameSoup($fromParser)) {
             return $fromParser;
         }
 
         $fromExcerpt = self::nullableTrim($row->post_excerpt ?? null);
-        if ($fromExcerpt !== null) {
+        if ($fromExcerpt !== null
+            && ! WpEntradaProyectoBodyRecovery::isCorruptFilenameSoup($fromExcerpt)) {
             $plain = WpEntradaPlainText::fromHtmlOrText($fromExcerpt, 300);
             if ($plain !== '') {
                 return $plain;
@@ -225,10 +262,13 @@ final class WpEntradaPresenter
         }
 
         $lead = WpEntradaPlainText::leadFromPostContent(
-            $row->post_content ?? null,
+            WpEntradaProyectoBodyRecovery::isCorruptFilenameSoup($cuerpoHtml) ? null : $cuerpoHtml,
             (string) ($row->titulo ?? ''),
             300,
         );
+        if ($lead === '' && $cuerpoHtml !== '') {
+            $lead = WpEntradaPlainText::leadFromPostContent($cuerpoHtml, (string) ($row->titulo ?? ''), 300);
+        }
 
         return $lead !== '' ? $lead : null;
     }

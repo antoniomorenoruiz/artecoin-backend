@@ -23,7 +23,7 @@ class ContactoController extends Controller
 
         return response()->json([
             'captcha' => [
-                'required' => ! $this->captcha->isSkipped() && $this->captcha->isConfigured(),
+                'required' => $this->captcha->isRequired(),
                 'provider' => $provider,
                 'siteKey' => $siteKey,
             ],
